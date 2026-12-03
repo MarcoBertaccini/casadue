@@ -628,35 +628,15 @@ async function renderHome(allowConfetti = false) {
   const from = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`;
   const to   = `${viewYear}-${String(viewMonth + 1).padStart(2,'0')}-${String(new Date(viewYear, viewMonth + 1, 0).getDate()).padStart(2,'0')}`;
 
-  // Fetch current month expenses (for the list) and prior expenses (for carryover) in parallel
-  const [{ data: expenses }, { data: priorExpenses }] = await Promise.all([
-    db.from('expenses').select('*').gte('date', from).lte('date', to).order('date', { ascending: false }),
-    db.from('expenses').select('*').lt('date', from),
-  ]);
-
-  const curExpenses  = expenses      || [];
-  const prevExpenses = priorExpenses || [];
-
-  // Compute prior net for the carryover card
-  let priorNet = 0;
-  prevExpenses.forEach(e => {
-    const amt = parseFloat(e.amount);
-    if (e.paid_by === PERSON_A) priorNet += amt * (e.split_sara  / 100);
-    else                        priorNet -= amt * (e.split_marco / 100);
-  });
-
-  const carryoverHtml = Math.abs(priorNet) >= 0.01 ? (() => {
-    const absP = Math.abs(priorNet);
-    const who  = priorNet > 0
-      ? `${LABEL_B} deve a ${LABEL_A} €${absP.toFixed(2)}`
-      : `${LABEL_A} deve a ${LABEL_B} €${absP.toFixed(2)}`;
-    return `<div class="carryover-card">📅 Riporto mesi precedenti <span class="carryover-amount">${who}</span></div>`;
-  })() : '';
+  // Each month is self-contained: fetch only this month's expenses — no carryover.
+  const { data: expenses } = await db.from('expenses')
+    .select('*').gte('date', from).lte('date', to).order('date', { ascending: false });
+  const curExpenses = expenses || [];
 
   const list = document.getElementById('expenses-list');
 
   if (curExpenses.length === 0) {
-    list.innerHTML = carryoverHtml +
+    list.innerHTML =
       `<div class="empty-state">
         <div class="empty-icon">🧾</div>
         <p>Nessuna spesa questo mese</p>
@@ -665,7 +645,7 @@ async function renderHome(allowConfetti = false) {
     const emptyBtn = document.getElementById('empty-add-btn');
     if (emptyBtn) emptyBtn.addEventListener('click', () => document.querySelector('[data-page="add"]').click());
   } else {
-    list.innerHTML = carryoverHtml + curExpenses.map(e => {
+    list.innerHTML = curExpenses.map(e => {
       const cat = CATEGORIES.find(c => c.id === e.category) || CATEGORIES.at(-1);
       const dateStr = new Date(e.date + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short' });
       const payerLabel = e.paid_by === PERSON_A ? LABEL_A : LABEL_B;
@@ -701,9 +681,9 @@ async function renderHome(allowConfetti = false) {
     });
   }
 
-  // Net owed uses ALL expenses (carryover from prior months + current month);
-  // the per-person figures shown on the scale use only the current month
-  updateBalance([...prevExpenses, ...curExpenses], curExpenses, allowConfetti);
+  // Balance is per-month: the net and the per-person figures both use only
+  // the currently viewed month's expenses, so each month settles on its own.
+  updateBalance(curExpenses, curExpenses, allowConfetti);
 }
 
 function updateMonthLabel() {

@@ -728,7 +728,15 @@ async function settleUp() {
 
   if (!confirm(`${debtor} ha dato €${amount} a ${creditor}?\nViene registrato il pareggio.`)) return;
 
-  const today = getTodayLocal();
+  // Date the settlement inside the month currently on screen, so it zeroes the
+  // balance shown for that month. For the current month use today; for a past
+  // month use its last day (never a future date). Settling a month whose
+  // balance is on screen must land in that month, or the scale won't clear.
+  const now = new Date();
+  const isCurrentMonth = viewYear === now.getFullYear() && viewMonth === now.getMonth();
+  const settleDate = isCurrentMonth
+    ? getTodayLocal()
+    : `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(new Date(viewYear, viewMonth + 1, 0).getDate()).padStart(2, '0')}`;
   const paidBy     = net > 0 ? PERSON_B : PERSON_A;
   const splitMarco = net > 0 ? 100 : 0;
   const splitSara  = net > 0 ? 0   : 100;
@@ -738,7 +746,7 @@ async function settleUp() {
     ({ error } = await db.from('expenses').insert({
       amount: parseFloat(amount),
       description: 'Pareggio conti 🤝',
-      date: today,
+      date: settleDate,
       paid_by: paidBy,
       category: 'saldo',
       split_marco: splitMarco,
